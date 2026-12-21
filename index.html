@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dama ao vivo</title>
+<meta name="description" content="Aponte a câmera do celular para o tabuleiro de dama: o app reconhece as peças, lê os lances do adversário e mostra a melhor jogada ao vivo.">
+<meta name="theme-color" content="#0e1512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dama">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#0e1512;--panel:#16211c;--line:#2a3a32;--ink:#eef3ef;--mute:#9db0a5;--me:#3fa7ff;--op:#ff5a4e;--go:#4cff9a;--acc:#f2c14e}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-x:clip}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0 auto 0 0;letter-spacing:-.01em}
+.tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px 0}
+main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:14px;padding:12px;max-width:1500px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+@media(orientation:landscape) and (max-height:500px){main{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}#camWrap{position:sticky;top:8px;align-self:start}}
+#camWrap{position:relative}
+#cam{width:100%;background:#000;border-radius:10px;display:block;touch-action:none;min-height:180px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;color:var(--mute);font-weight:600}
+button,select{font:inherit;font-size:16px;color:var(--ink);background:#22322a;border:1px solid #35493f;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:active{background:#2b3f35}button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);color:#1b1500;border-color:var(--acc);font-weight:700}
+button.on{outline:2px solid var(--acc)}
+select{max-width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#sug{font-size:34px;font-weight:800;color:var(--go);min-height:42px;line-height:1.15}
+#sugInfo{color:var(--mute);font-size:14px}
+#status{font-size:15px;padding:9px 11px;border-radius:8px;background:#0b110e;border:1px solid var(--line)}
+#status.warn{border-color:var(--acc);color:var(--acc)}
+#board{width:100%;max-width:420px;aspect-ratio:1;display:block;margin:auto;border-radius:6px;touch-action:manipulation}
+ol{margin:0;padding-left:22px;max-height:200px;overflow:auto;font-variant-numeric:tabular-nums}
+.steps li{margin:4px 0;color:var(--mute)}.steps li.on{color:var(--ink);font-weight:600}
+label{color:var(--mute);font-size:15px;display:flex;gap:8px;align-items:center;min-height:44px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:4px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block}
+#hint{color:var(--acc);font-weight:600;margin:8px 0 0;min-height:22px}
+#zoomRow{display:none;margin-top:6px}
+#zoomRow input{flex:1}
+details summary{cursor:pointer;color:var(--mute);min-height:32px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Dama ao vivo</h1>
+  <button id="btnCam" class="pri">Ligar câmera</button>
+</header>
+<div class="tools">
+  <select id="camSel" aria-label="Câmera"><option value="">Câmera traseira</option></select>
+  <button id="btnCorners">Marcar cantos</button>
+  <button id="btnRot">Girar 90°</button>
+  <button id="btnCal">Calibrar cores</button>
+  <button id="btnNew">Nova partida</button>
+</div>
+<main>
+  <section id="camWrap">
+    <canvas id="cam" width="960" height="540"></canvas>
+    <div class="row" id="zoomRow"><label for="zoom">Zoom</label><input type="range" id="zoom"></div>
+    <div id="hint">Toque em “Ligar câmera” para começar.</div>
+    <div class="legend"><span><i class="dot" style="background:var(--me)"></i>Minhas peças</span><span><i class="dot" style="background:var(--op)"></i>Adversário</span><span><i class="dot" style="background:var(--go)"></i>Jogada sugerida</span></div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>Sua jogada</h2>
+      <div id="sug">—</div>
+      <div id="sugInfo"></div>
+    </div>
+    <div class="card">
+      <div id="status">Aguardando câmera.</div>
+      <div class="row" style="margin-top:10px">
+        <button id="btnAccept" hidden>Usar posição da câmera</button>
+        <button id="btnTurn">Vez: minha</button>
+        <button id="btnUndo">Desfazer</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Tabuleiro (toque numa casa para corrigir)</h2>
+      <canvas id="board" width="480" height="480"></canvas>
+    </div>
+    <div class="card">
+      <h2>Ajustes</h2>
+      <div class="row">
+        <label>Análise <select id="think"><option value="300">rápida</option><option value="900" selected>normal</option><option value="2500">forte</option></select></label>
+        <label><input type="checkbox" id="voice" checked> Falar a jogada</label>
+        <label><input type="checkbox" id="parity"> Inverter cor das casas</label>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Como usar</h2>
+      <ol class="steps" id="steps">
+        <li>Ligue a câmera. Prenda o celular num suporte, bem acima do tabuleiro, com o seu lado embaixo na imagem.</li>
+        <li>Marcar cantos: toque nos 4 cantos da área de jogo, na ordem: superior esquerdo, superior direito, inferior direito, inferior esquerdo. Depois dá para arrastar.</li>
+        <li>Com as peças na posição inicial, toque em Calibrar cores.</li>
+        <li>Jogue. Cada lance do adversário é lido pela câmera e a melhor resposta aparece em verde e é falada.</li>
+      </ol>
+      <details style="margin-top:8px"><summary>Instalar na tela inicial do iPhone</summary>
+        <p>No Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”. O app abre em tela cheia e lembra a calibração.</p></details>
+    </div>
+    <div class="card">
+      <h2>Lances</h2>
+      <ol id="hist"></ol>
+    </div>
+  </aside>
+</main>
+
+<script src="engine.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const sq=i=>'abcdefgh'[i&7]+(8-(i>>3));
+const moveText=m=>m.path.map(sq).join(m.caps.length?' x ':' - ');
+const colorsOf=b=>Array.from(b,v=>Math.sign(v));
+
+/* ---------------- Memória local ---------------- */
+const KEY='dama-ao-vivo-v1';
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
+let saved=load();
+function save(){try{localStorage.setItem(KEY,JSON.stringify({corners,rot,samples,par:PAR,board:Array.from(board),turn,hist:[...$('hist').children].map(l=>l.textContent),think:$('think').value,voice:$('voice').checked,cam:$('camSel').value}))}catch(e){}}
+
+/* ---------------- Estado ---------------- */
+if(saved.par===0||saved.par===1)setPar(saved.par);
+$('parity').checked=PAR===0;
+let board=saved.board?.length===64?Int8Array.from(saved.board):initial();
+let turn=saved.turn===-1?-1:1,history=[],best=null,pendingDetect=null;
+(saved.hist||[]).forEach(t=>{const li=document.createElement('li');li.textContent=t;$('hist').append(li)});
+if(saved.think)$('think').value=saved.think;
+if(saved.voice===false)$('voice').checked=false;
+
+/* ---------------- Motor em segundo plano ---------------- */
+let worker=null,reqId=0;
+try{worker=new Worker('engine.js');worker.onmessage=e=>{if(e.data.id===reqId)gotSuggestion(e.data.result)}}catch(e){worker=null}
+function askEngine(){
+  reqId++;const msg={id:reqId,board:Array.from(board),side:1,ms:+$('think').value};
+  if(worker)worker.postMessage(msg);else setTimeout(()=>gotSuggestion(think(board,1,msg.ms)),20);
+}
+
+/* ---------------- Visão ---------------- */
+const cam=$('cam'),ctx=cam.getContext('2d');
+const video=document.createElement('video');
+video.setAttribute('playsinline','');video.setAttribute('muted','');video.muted=true;video.autoplay=true;
+video.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+document.body.append(video);
+const work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
+let stream=null,corners=saved.corners?.length===4?saved.corners:[],rot=saved.rot|0,marking=false,dragIdx=-1,H=null;
+let samples=Array.isArray(saved.samples)?saved.samples:[],detected=null,lastDet=null,stableN=0,wakeLock=null;
+const OFFS=[];for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)if(x*x+y*y<=10)OFFS.push([x*0.095,y*0.095]);
+
+function solve(A,B){const n=B.length;
+  for(let i=0;i<n;i++){let mx=i;for(let k=i+1;k<n;k++)if(Math.abs(A[k][i])>Math.abs(A[mx][i]))mx=k;
+    [A[i],A[mx]]=[A[mx],A[i]];[B[i],B[mx]]=[B[mx],B[i]];
+    for(let k=i+1;k<n;k++){const f=A[k][i]/A[i][i];for(let j=i;j<n;j++)A[k][j]-=f*A[i][j];B[k]-=f*B[i]}}
+  const x=Array(n);for(let i=n-1;i>=0;i--){let s=B[i];for(let j=i+1;j<n;j++)s-=A[i][j]*x[j];x[i]=s/A[i][i]}return x}
+function homography(dst){
+  const src=[[0,0],[8,0],[8,8],[0,8]],A=[],B=[];
+  for(let k=0;k<4;k++){const[x,y]=src[k],[u,v]=dst[(k+rot)%4];
+    A.push([x,y,1,0,0,0,-u*x,-u*y]);B.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);B.push(v)}
+  return[...solve(A,B),1];
+}
+const proj=(x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+function updateH(){H=corners.length===4?homography(corners):null}
+updateH();
+
+function features(img,W,Hh,i){
+  const r=i>>3,c=i&7;let R=0,G=0,B=0,L=0,L2=0,n=0;
+  for(const[dx,dy]of OFFS){const[u,v]=proj(c+.5+dx,r+.5+dy);const x=Math.round(u*W),y=Math.round(v*Hh);
+    if(x<0||y<0||x>=W||y>=Hh)continue;const k=(y*W+x)*4,l=.3*img[k]+.59*img[k+1]+.11*img[k+2];
+    R+=img[k];G+=img[k+1];B+=img[k+2];L+=l;L2+=l*l;n++}
+  if(!n)return[0,0,0,0];
+  R/=n;G/=n;B/=n;L/=n;const sd=Math.sqrt(Math.max(0,L2/n-L*L));
+  return[R,G,B,sd*.8];
+}
+function grab(){
+  if(!H||!video.videoWidth)return null;
+  const W=work.width=480,Hh=work.height=Math.round(480*video.videoHeight/video.videoWidth);
+  wctx.drawImage(video,0,0,W,Hh);const img=wctx.getImageData(0,0,W,Hh).data;
+  const f=[];for(let i=0;i<64;i++)f[i]=isDark(i)?features(img,W,Hh,i):null;return f;
+}
+function classify(f){
+  const d=samples.map(s=>{let t=0;for(let k=0;k<4;k++)t+=(s.f[k]-f[k])**2;return[t,s.l]}).sort((a,b)=>a[0]-b[0]);
+  const vote={'-1':0,'0':0,'1':0};for(const[t,l]of d.slice(0,5))vote[l]+=1/(1+Math.sqrt(t));
+  return+Object.keys(vote).reduce((a,b)=>vote[a]>=vote[b]?a:b);
+}
+function calibrate(labels){
+  const acc=[];let n=0;
+  const go=()=>{const f=grab();if(!f)return;acc.push(f);
+    if(++n<6){setTimeout(go,80);return}
+    samples=[];for(let i=0;i<64;i++){if(!isDark(i))continue;const m=[0,0,0,0];for(const a of acc)for(let k=0;k<4;k++)m[k]+=a[i][k]/acc.length;samples.push({f:m,l:labels[i]})}
+    stableN=0;lastDet=null;refreshSteps();save();
+    if(turn===1&&!best)afterChange();else setStatus('Cores calibradas. Vez do adversário.');
+  };go();
+}
+
+function process(){
+  if(!H||!samples.length||document.hidden)return;
+  const f=grab();if(!f)return;
+  detected=f.map(x=>x?classify(x):0);
+  const key=detected.join();
+  if(key===lastDet)stableN++;else{stableN=0;lastDet=key}
+  if(stableN!==5)return;
+  const cur=colorsOf(board).join();
+  if(key===cur){$('btnAccept').hidden=true;pendingDetect=null;if(!best)setStatus(turn===1?'Sua vez.':'Vez do adversário. Aguardando o lance…');return}
+  for(const s of[turn,-turn]){
+    for(const m of genMoves(board,s)){
+      if(colorsOf(apply(board,m)).join()===key){commit(m,s);adapt(f);return}
+    }
+  }
+  pendingDetect=detected.slice();$('btnAccept').hidden=false;
+  setStatus('A câmera vê uma posição que não bate com nenhum lance permitido. Se há mão sobre o tabuleiro, espere. Se a posição está certa, use “Usar posição da câmera”.',true);
+}
+function adapt(f){ // adapta à mudança de luz: troca as amostras antigas pelas do quadro atual
+  const nw=[];for(let i=0;i<64;i++)if(isDark(i))nw.push({f:f[i],l:Math.sign(board[i])});
+  samples=samples.slice(-nw.length).concat(nw);save();
+}
+
+function commit(m,s){
+  history.push({board:board.slice(),turn,m,s});
+  board=apply(board,m);turn=-s;
+  const li=document.createElement('li');li.textContent=(s===1?'Eu: ':'Adv: ')+moveText(m);$('hist').append(li);li.scrollIntoView({block:'nearest'});
+  $('btnAccept').hidden=true;pendingDetect=null;
+  if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}
+  afterChange();
+}
+function afterChange(){
+  $('btnTurn').textContent='Vez: '+(turn===1?'minha':'adversário');
+  best=null;reqId++;$('sug').textContent='—';$('sugInfo').textContent='';drawBoard();save();
+  if(turn===1&&!genMoves(board,1).length){setStatus('Sem lances: você perdeu esta.');return}
+  if(turn===-1&&!genMoves(board,-1).length){setStatus('O adversário não tem lances: você venceu!');return}
+  if(turn===1){setStatus('Calculando…');askEngine()}
+  else setStatus('Vez do adversário. Aguardando o lance…');
+}
+function gotSuggestion(r){
+  if(turn!==1||!r)return;best=r.move;
+  $('sug').textContent=moveText(best);
+  const sc=r.forced?'lance forçado':Math.abs(r.score)>90000?(r.score>0?'vitória forçada à vista':'posição perdida'):'avaliação '+(r.score/100).toFixed(1)+' · profundidade '+r.depth;
+  $('sugInfo').textContent=(best.caps.length?'Captura '+best.caps.length+' peça(s). ':'')+sc;
+  setStatus('Sua vez. Faça o lance em verde.');drawBoard();
+  if($('voice').checked)speak((best.caps.length?'Capture. ':'Jogue. ')+best.path.map(i=>'abcdefgh'[i&7].toUpperCase()+' '+(8-(i>>3))).join(', para '));
+}
+function speak(t){if(!('speechSynthesis'in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function setStatus(t,warn){$('status').textContent=t;$('status').className=warn?'warn':''}
+
+/* ---------------- Desenho da câmera ---------------- */
+const toCanvas=p=>[p[0]*cam.width,p[1]*cam.height];
+function drawArrow(g,pts,col,w){
+  g.strokeStyle=col;g.fillStyle=col;g.lineWidth=w;g.lineCap=g.lineJoin='round';
+  g.beginPath();pts.forEach((p,k)=>k?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();
+  const[a,b]=pts.slice(-2),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),L=w*3.2;
+  g.beginPath();g.moveTo(b[0],b[1]);g.lineTo(b[0]-L*Math.cos(ang-.45),b[1]-L*Math.sin(ang-.45));g.lineTo(b[0]-L*Math.cos(ang+.45),b[1]-L*Math.sin(ang+.45));g.closePath();g.fill();
+}
+function frame(){
+  requestAnimationFrame(frame);
+  if(!video.videoWidth)return;
+  const ar=video.videoHeight/video.videoWidth,W=Math.round(Math.min(1280,(cam.clientWidth||600)*(devicePixelRatio||1)));
+  if(cam.width!==W){cam.width=W;cam.height=Math.round(W*ar)}
+  ctx.drawImage(video,0,0,cam.width,cam.height);
+  const s=cam.width/600;
+  if(H){
+    ctx.strokeStyle='rgba(242,193,78,.75)';ctx.lineWidth=1.5*s;
+    for(let k=0;k<=8;k++){let a=toCanvas(proj(k,0)),b=toCanvas(proj(k,8));ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();a=toCanvas(proj(0,k));b=toCanvas(proj(8,k));ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}
+    ctx.fillStyle='#f2c14e';ctx.font=`bold ${12*s}px system-ui`;ctx.textAlign='center';ctx.fillText('MEU LADO',...toCanvas(proj(4,8.4)));
+    if(detected)for(let i=0;i<64;i++){if(!isDark(i)||!detected[i])continue;const p=toCanvas(proj((i&7)+.5,(i>>3)+.5));
+      ctx.beginPath();ctx.arc(p[0],p[1],5*s,0,7);ctx.fillStyle=detected[i]>0?'#3fa7ff':'#ff5a4e';ctx.fill();ctx.lineWidth=1.5*s;ctx.strokeStyle='#000';ctx.stroke();
+      if(Math.abs(board[i])===2&&Math.sign(board[i])===detected[i]){ctx.fillStyle='#fff';ctx.fillText('D',p[0],p[1]+4*s)}}
+    if(best&&turn===1){
+      drawArrow(ctx,best.path.map(i=>toCanvas(proj((i&7)+.5,(i>>3)+.5))),'rgba(76,255,154,.95)',5*s);
+      ctx.strokeStyle='#ff2d55';ctx.lineWidth=4*s;
+      for(const i of best.caps){const[x,y]=toCanvas(proj((i&7)+.5,(i>>3)+.5)),d=9*s;ctx.beginPath();ctx.moveTo(x-d,y-d);ctx.lineTo(x+d,y+d);ctx.moveTo(x+d,y-d);ctx.lineTo(x-d,y+d);ctx.stroke()}
+    }
+  }
+  // faixa com a jogada, legível de longe com o celular no suporte
+  const label=turn===1?(best?moveText(best):'Pensando…'):'Vez do adversário';
+  ctx.font=`800 ${20*s}px system-ui`;ctx.textAlign='left';
+  const tw=ctx.measureText(label).width;ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(8*s,8*s,tw+20*s,32*s);
+  ctx.fillStyle=turn===1&&best?'#4cff9a':'#eef3ef';ctx.fillText(label,18*s,31*s);
+  corners.forEach((p,k)=>{const[x,y]=toCanvas(p);ctx.beginPath();ctx.arc(x,y,9*s,0,7);ctx.fillStyle='#f2c14e';ctx.fill();ctx.fillStyle='#000';ctx.font=`bold ${11*s}px system-ui`;ctx.textAlign='center';ctx.fillText(k+1,x,y+4*s)});
+}
+setInterval(process,140);
+
+/* ---------------- Tabuleiro digital ---------------- */
+const bc=$('board'),bg=bc.getContext('2d');
+function drawBoard(){
+  const z=bc.width/8;
+  for(let i=0;i<64;i++){const r=i>>3,c=i&7;bg.fillStyle=isDark(i)?'#5b3b22':'#e8d3ad';bg.fillRect(c*z,r*z,z,z);
+    if(isDark(i)){bg.fillStyle='rgba(255,255,255,.35)';bg.font=`${z*.17}px system-ui`;bg.textAlign='left';bg.fillText(sq(i),c*z+3,r*z+z*.18)}}
+  if(best&&turn===1){bg.fillStyle='rgba(76,255,154,.35)';for(const i of best.path)bg.fillRect((i&7)*z,(i>>3)*z,z,z)}
+  for(let i=0;i<64;i++){const p=board[i];if(!p)continue;const x=((i&7)+.5)*z,y=((i>>3)+.5)*z;
+    bg.beginPath();bg.arc(x,y,z*.38,0,7);bg.fillStyle=p>0?'#3fa7ff':'#ff5a4e';bg.fill();bg.lineWidth=3;bg.strokeStyle='rgba(0,0,0,.45)';bg.stroke();
+    if(Math.abs(p)===2){bg.fillStyle='#fff';bg.font=`bold ${z*.4}px system-ui`;bg.textAlign='center';bg.fillText('D',x,y+z*.14)}}
+  if(best&&turn===1)drawArrow(bg,best.path.map(i=>[((i&7)+.5)*z,((i>>3)+.5)*z]),'#0a7a3d',z*.09);
+}
+bc.addEventListener('click',e=>{
+  const r=bc.getBoundingClientRect(),c=Math.floor((e.clientX-r.left)/r.width*8),rr=Math.floor((e.clientY-r.top)/r.height*8),i=rr*8+c;
+  if(!isDark(i))return;const cyc=[0,1,2,-1,-2];board[i]=cyc[(cyc.indexOf(board[i])+1)%5];afterChange();
+});
+
+/* ---------------- Câmera ---------------- */
+async function listCams(){
+  try{const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const cur=$('camSel').value;$('camSel').innerHTML='<option value="">Câmera traseira (padrão)</option>';
+    devs.forEach((d,k)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||'Câmera '+(k+1);$('camSel').append(o)});
+    if([...$('camSel').options].some(o=>o.value===cur))$('camSel').value=cur}catch(e){}
+}
+async function wake(){try{if('wakeLock'in navigator&&!document.hidden)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
+async function startCam(){
+  speak(' '); // o iOS só libera a voz depois de um toque
+  if(!navigator.mediaDevices?.getUserMedia){setStatus('Este navegador não dá acesso à câmera. No iPhone, abra pelo Safari no endereço https.',true);return}
+  try{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    const id=$('camSel').value;
+    const v={width:{ideal:1280},height:{ideal:720}};
+    if(id)v.deviceId={exact:id};else v.facingMode={ideal:'environment'};
+    stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false});
+    video.srcObject=stream;await video.play();
+    await listCams();if(id)$('camSel').value=id;
+    setupZoom();wake();
+    $('btnCam').textContent='Reiniciar câmera';$('btnCam').classList.remove('pri');
+    $('hint').textContent=H?(samples.length?'Calibração anterior carregada. Se a câmera mudou de lugar, marque os cantos de novo.':'Com as peças na posição inicial, toque em “Calibrar cores”.'):'Agora toque em “Marcar cantos”.';
+    setStatus('Câmera ligada.');refreshSteps();save();
+    if(H&&samples.length&&turn===1&&!best)afterChange();
+  }catch(e){setStatus('Não consegui abrir a câmera ('+e.name+'). No iPhone: Ajustes › Safari › Câmera › Permitir, e abra o endereço https.',true)}
+}
+function setupZoom(){
+  const tr=stream?.getVideoTracks()[0],cap=tr?.getCapabilities?.();
+  if(!cap||!cap.zoom){$('zoomRow').style.display='none';return}
+  const z=$('zoom');z.min=cap.zoom.min;z.max=Math.min(cap.zoom.max,5);z.step=cap.zoom.step||.1;z.value=tr.getSettings().zoom||cap.zoom.min;
+  $('zoomRow').style.display='flex';
+  z.oninput=()=>tr.applyConstraints({advanced:[{zoom:+z.value}]}).catch(()=>{});
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){wake();if(stream&&video.paused)video.play().catch(()=>{})}});
+
+/* ---------------- Toques na imagem ---------------- */
+function evPos(e){const r=cam.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
+cam.addEventListener('pointerdown',e=>{
+  const p=evPos(e);
+  if(marking){corners.push(p);
+    if(corners.length===4){marking=false;$('btnCorners').classList.remove('on');updateH();save();$('hint').textContent='Cantos marcados. Arraste os pontos para ajustar. Com as peças na posição inicial, toque em “Calibrar cores”.';refreshSteps()}
+    else $('hint').textContent=['','Agora o canto superior direito.','Agora o canto inferior direito.','Agora o canto inferior esquerdo.'][corners.length];
+    e.preventDefault();return}
+  let bd=.06;dragIdx=-1;corners.forEach((c,k)=>{const d=Math.hypot(c[0]-p[0],(c[1]-p[1])*cam.height/cam.width);if(d<bd){bd=d;dragIdx=k}});
+  if(dragIdx>=0){cam.setPointerCapture(e.pointerId);e.preventDefault()}
+});
+cam.addEventListener('pointermove',e=>{if(dragIdx<0)return;corners[dragIdx]=evPos(e);updateH()});
+cam.addEventListener('pointerup',()=>{if(dragIdx>=0){dragIdx=-1;save();stableN=0}});
+cam.addEventListener('pointercancel',()=>{dragIdx=-1});
+
+function refreshSteps(){
+  const st=!video.videoWidth?0:!H?1:!samples.length?2:3;
+  [...$('steps').children].forEach((li,k)=>li.className=k===st?'on':'');
+}
+
+$('btnCam').onclick=startCam;
+$('camSel').onchange=()=>{save();if(stream)startCam()};
+$('btnCorners').onclick=()=>{corners=[];H=null;marking=true;$('btnCorners').classList.add('on');$('hint').textContent='Toque no canto superior esquerdo da área de jogo.';refreshSteps()};
+$('btnRot').onclick=()=>{rot=(rot+1)%4;updateH();stableN=0;save()};
+$('btnCal').onclick=()=>{if(!H||!video.videoWidth){setStatus('Ligue a câmera e marque os cantos primeiro.',true);return}
+  setStatus('Calibrando… não mexa no tabuleiro.');calibrate(colorsOf(board))};
+$('btnNew').onclick=()=>{board=initial();history=[];$('hist').innerHTML='';turn=1;afterChange();setStatus('Nova partida. Se o adversário começa, toque em “Vez”.')};
+$('btnTurn').onclick=()=>{turn=-turn;afterChange()};
+$('btnUndo').onclick=()=>{const h=history.pop();if(!h)return;board=h.board;turn=h.turn;$('hist').lastElementChild?.remove();afterChange()};
+$('btnAccept').onclick=()=>{if(!pendingDetect)return;
+  for(let i=0;i<64;i++){const d=pendingDetect[i];if(!d){board[i]=0;continue}if(Math.sign(board[i])!==d)board[i]=d;
+    if(board[i]===1&&(i>>3)===0)board[i]=2;if(board[i]===-1&&(i>>3)===7)board[i]=-2}
+  $('btnAccept').hidden=true;pendingDetect=null;afterChange()};
+$('parity').onchange=e=>{setPar(e.target.checked?0:1);board=initial();samples=[];history=[];$('hist').innerHTML='';afterChange();refreshSteps()};
+$('think').onchange=()=>{save();if(turn===1)afterChange()};
+$('voice').onchange=save;
+
+$('btnTurn').textContent='Vez: '+(turn===1?'minha':'adversário');
+drawBoard();refreshSteps();
+requestAnimationFrame(frame);
+window.DamaEngine={initial,genMoves,apply,think};
+}
+</script>
+</body>
+</html>
